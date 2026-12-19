@@ -1,55 +1,94 @@
-# Watermeter Statistikpflege – Version 1.2.6
+# Watermeter Statistikpflege
 
-Version 1.2.6 ergänzt eine automatische, streng begrenzte Erkennung extremer positiver Messsprünge. Die ausgewertete Statistik-ID muss `sensor.watermeter_value` sein.
+Home-Assistant-Custom-Integration zur Prüfung und gezielten Korrektur fehlerhafter Recorder-Statistiken eines Wasserzählers.
 
-## Neue Erkennungsregel
+**Version:** 1.2.6  
+**Integration:** `watermeter_cleanup`  
+**Vorgesehene Statistik-ID:** `sensor.watermeter_value`
 
-- Die Ausreißergrenze beträgt standardmäßig **450 Liter je fünf Minuten**.
-- Ein positiver Sprung wird nur dann automatisch korrigiert, wenn **sowohl** die Änderung des absoluten Zählerstands (`state`) **als auch** die Änderung der Recorder-Statistiksumme (`sum`) diese zeitbezogene Grenze überschreiten.
-- Zusätzlich müssen beide Änderungen nahezu übereinstimmen (maximal 5 % Abweichung, mindestens 2 Liter Toleranz).
-- Die Grenze wird anhand des tatsächlichen Zeitabstands der Statistikzeilen skaliert. Damit werden 5-Minuten-Intervalle und ältere Stundenstatistiken sachgerecht verglichen.
-- Ist der Summensprung groß, aber der Zählerstand fehlt, ist er kleiner, oder stimmen beide Werte nicht ausreichend überein, bleibt der Fall zur manuellen Prüfung stehen.
-- Die Rohwerte und der absolute Zählerstand werden nicht geändert. Korrigiert wird ausschließlich die Recorder-Statistiksumme über die Recorder-Funktion.
+## Funktionen
 
-## Neuer Wasserzähler / Zählerwechsel-Erkennung
+- Prüft die Recorder-Statistiken in Stunden- und 5-Minuten-Auflösung.
+- Erkennt unplausible negative Änderungen der Statistiksumme.
+- Erkennt positive Messausreißer automatisch, wenn Zählerstand und Statistiksumme den Sprung unabhängig bestätigen.
+- Erkennt einen möglichen Zählerwechsel/Reset, wenn der neue absolute Zählerstand dem positiven Statistikzuwachs entspricht. Dieser Fall wird nur diagnostiziert, nicht korrigiert.
+- Trennt reine Zählerstands-Gegensprünge von tatsächlichen Änderungen der Statistiksumme.
+- Zeigt Korrekturereignisse, manuelle Prüffälle und erkannte Zählerwechsel getrennt an.
+- Erstellt vor einer Korrektur eine SQLite-Online-Sicherung und prüft das Ergebnis nach der Recorder-Korrektur.
 
-Version 1.2.6 erkennt zusätzlich einen typischen Recorder-Übergang nach einem Zählerwechsel:
+## Erkennungsregeln in Version 1.2.6
 
-- Der absolute Zählerstand (`state`) fällt gegenüber dem vorherigen Statistikintervall.
-- Die Statistiksumme (`sum`) steigt gleichzeitig positiv.
-- Der positive Statistikzuwachs entspricht innerhalb von maximal 2 Litern oder 2 % dem neuen absoluten Zählerstand.
+### Positive Messausreißer
 
-Wenn alle Bedingungen erfüllt sind, wird das Intervall als **„Zählerwechsel erkannt – keine Summenkorrektur“** gesondert angezeigt. Es erscheint dann nicht mehr unter den manuellen Prüffällen und wird niemals als Korrekturkandidat verwendet. Die Anzeige enthält den neuen Zählerstand und den entsprechenden Statistikzuwachs.
+Die Ausreißergrenze beträgt standardmäßig **450 Liter je fünf Minuten**.
 
-Diese Regel passt zum Fall, bei dem nach einem Zählerwechsel ein neuer Zählerstand von etwa 2,16 m³ erstmals in der Recorder-Statistik berücksichtigt wird. Der neue Anfangsstand bleibt als tatsächlicher Verbrauch seit dem Einbau erhalten.
+Ein positiver Sprung wird nur dann automatisch korrigiert, wenn sowohl die Änderung des absoluten Zählerstands (`state`) als auch die Änderung der Recorder-Statistiksumme (`sum`) diese zeitbezogene Grenze überschreiten. Beide Änderungen müssen zudem nahezu übereinstimmen (maximal 5 % Abweichung, mit mindestens 2 Litern Toleranz).
 
-Ein negativer `state`-Sprung, dessen Statistikzuwachs nicht zum neuen absoluten Zählerstand passt, wird weiterhin nicht automatisch als Zählerwechsel eingestuft. Große positive Summensprünge bleiben dann manuelle Prüffälle, sofern sie nicht die unabhängige 450-Liter-Ausreißerregel erfüllen.
+Die Grenze wird anhand des tatsächlichen Zeitabstands der Statistikzeilen skaliert. Ist der Summensprung groß, aber der Zählerstand fehlt, ist er kleiner oder stimmen beide Werte nicht ausreichend überein, bleibt der Fall zur manuellen Prüfung stehen.
 
-## Bestehende Sicherheitsregeln
+Die Rohwerte und der absolute Zählerstand werden nicht geändert. Korrigiert wird ausschließlich die Recorder-Statistiksumme über die Recorder-Funktion.
 
-- Negative Statistik-Summenänderungen werden weiterhin als Korrekturkandidaten aufgenommen.
-- Ein positiver Summensprung wird weiterhin gemeinsam mit einem negativen Summensprung korrigiert, wenn beide Intervalle innerhalb des Zeitfensters liegen und sowohl Summenänderung als auch absoluter Zählerstand in beiden Intervallen entgegengesetzt und betragsmäßig passend sind.
-- Reine Zählerstands-Gegensprünge ohne nachgewiesene fehlerhafte Summe lösen keine Verbrauchskorrektur aus.
-- Vor jeder Korrektur prüft die Integration die Eindeutigkeit und Zulässigkeit aller Intervalle. Bei einem Verstoß wird die gesamte Korrektur abgebrochen.
-- Vor jeder Korrektur wird eine SQLite-Online-Sicherung erstellt. Änderungen erfolgen über die Recorder-Funktion, nicht durch direkte SQL-Updates.
+### Neuer Wasserzähler / Zählerwechsel-Erkennung
 
-## Installation / Update
+Ein Zählerwechsel wird diagnostiziert, wenn:
+- der absolute Zählerstand (`state`) gegenüber dem vorherigen Statistikintervall fällt,
+- die Statistiksumme (`sum`) gleichzeitig positiv steigt und
+- der positive Statistikzuwachs innerhalb von maximal 2 Litern oder 2 % dem neuen absoluten Zählerstand entspricht.
 
-1. ZIP entpacken.
-2. Den Ordner `custom_components/watermeter_cleanup` vollständig nach `/config/custom_components/` kopieren und vorhandene Dateien überschreiben.
-3. Home Assistant vollständig neu starten.
-4. Unter **Einstellungen → Geräte & Dienste → Integrationen → Watermeter Statistikpflege → Konfigurieren** kontrollieren bzw. einstellen:
-   - Statistik-ID: `sensor.watermeter_value`
-   - Ausreißer-Schwelle: `450`
-5. Zunächst **Ausreißer suchen** ausführen. Prüfen, dass als Statistik-ID `sensor.watermeter_value` angezeigt wird und die automatischen positiven Ausreißer plausibel sind.
-6. Erst danach **Ausreißer korrigieren** ausführen. Vor jeder Änderung erstellt die Integration ein Backup.
-7. Wenn du die mitgelieferte Dashboard-YAML verwendest, `watermeter_dashboard.yaml` ebenfalls aktualisieren. Sie zeigt erkannte Zählerwechsel separat an.
+Das Intervall wird als **„Zählerwechsel erkannt – keine Summenkorrektur“** angezeigt. Es wird weder als manueller Prüffall noch als Korrekturkandidat behandelt.
 
-**Wichtig für bestehende Installationen:** Bereits gespeicherte Integrationsoptionen werden bei einem Update nicht überschrieben. Deshalb Statistik-ID und Schwelle nach dem Neustart ausdrücklich in den Optionen prüfen.
+### Weitere Sicherheitsregeln
+
+- Ein positiver Summensprung kann auch über ein bestätigtes Gegensprung-Paar freigegeben werden. Dafür müssen sowohl die Statistiksumme als auch der absolute Zählerstand an beiden Endpunkten zusammenpassen.
+- Reine Zählerstands-Gegensprünge ohne nachgewiesene fehlerhafte Statistiksumme lösen keine Verbrauchskorrektur aus.
+- Vor der Korrektur wird die gesamte Korrekturliste auf Eindeutigkeit und Zulässigkeit geprüft. Bei einem Verstoß wird die Korrektur abgebrochen.
+- Vor jeder Korrektur wird eine SQLite-Online-Sicherung erstellt.
+- Änderungen erfolgen über die Recorder-Funktion, nicht durch direkte SQL-Updates.
+
+## Installation über HACS
+
+1. Home Assistant öffnen und **HACS → Integrationen** aufrufen.
+2. Das Menü oben rechts öffnen und **Benutzerdefinierte Repositories** auswählen.
+3. Diese Repository-Adresse eintragen: `https://github.com/hopeless65/watermeter-statistikpflege`
+4. Als Kategorie **Integration** auswählen und hinzufügen.
+5. In HACS nach **Watermeter Statistikpflege** suchen und die Integration herunterladen.
+6. Home Assistant neu starten.
+7. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach **Watermeter Statistikpflege** suchen und die Einrichtung abschließen.
+
+## Manuelle Installation
+
+1. Den Ordner `custom_components/watermeter_cleanup` aus diesem Repository herunterladen.
+2. Den Ordner nach `/config/custom_components/` kopieren. Die Verzeichnisstruktur muss anschließend `/config/custom_components/watermeter_cleanup/` lauten.
+3. Home Assistant neu starten.
+4. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** die Integration **Watermeter Statistikpflege** hinzufügen.
+
+## Konfiguration
+
+In den Integrationsoptionen bitte kontrollieren:
+
+| Option | Vorgabe |
+|---|---|
+| Statistik-ID | `sensor.watermeter_value` |
+| Ausreißer-Schwelle | `450` Liter je 5 Minuten |
+
+**Wichtig für bestehende Installationen:** Bereits gespeicherte Integrationsoptionen werden bei einem Datei-Update nicht automatisch überschrieben. Deshalb Statistik-ID und Schwelle nach dem Update ausdrücklich in den Optionen prüfen.
 
 ## Bedienung
 
-- **Ausreißer suchen**: ausschließlich lesende Prüfung.
-- **Ausreißer korrigieren**: führt die Prüfung erneut aus, bricht bei verletzter Sicherheitsregel ab, erstellt eine SQLite-Online-Sicherung und korrigiert freigegebene Statistikintervalle.
+- **Ausreißer suchen:** ausschließlich lesende Prüfung; es werden keine Statistikdaten verändert.
+- **Ausreißer korrigieren:** führt die Prüfung erneut aus, bricht bei verletzten Sicherheitsregeln ab, erstellt eine SQLite-Online-Sicherung und korrigiert nur freigegebene Statistikintervalle. Die Korrektur ist Administratoren vorbehalten.
 
-Sicherungen liegen unter `/config/watermeter_backups/`.
+Sicherungen werden unter `/config/watermeter_backups/` abgelegt.
+
+## Dashboard
+
+Eine Lovelace-Beispielkarte befindet sich in [`watermeter_dashboard.yaml`](watermeter_dashboard.yaml). Sie enthält getrennte Anzeigen für:
+- Korrekturereignisse,
+- manuelle Prüffälle und
+- erkannte Zählerwechsel ohne Summenkorrektur.
+
+Die YAML-Karte kann in ein vorhandenes Dashboard übernommen und bei Bedarf an den eigenen Aufbau angepasst werden.
+
+## Versionshistorie
+
+Siehe [CHANGELOG.md](CHANGELOG.md).
