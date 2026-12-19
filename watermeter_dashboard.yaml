@@ -1,0 +1,105 @@
+type: vertical-stack
+cards:
+  - type: entities
+    title: Wasserzähler – Statistikpflege
+    show_header_toggle: false
+    entities:
+      - entity: sensor.watermeter_statistikpflege_ausreisser
+        name: Erkannte Fehlerereignisse
+
+  - type: horizontal-stack
+    cards:
+      - type: button
+        name: Ausreißer suchen
+        icon: mdi:magnify-scan
+        tap_action:
+          action: perform-action
+          perform_action: watermeter_cleanup.scan
+
+      - type: button
+        name: Ausreißer korrigieren
+        icon: mdi:water-check
+        tap_action:
+          action: perform-action
+          perform_action: watermeter_cleanup.fix
+          confirmation:
+            title: Wasserstatistik korrigieren?
+            text: >-
+              Vor der Korrektur wird die Sicherheitsprüfung erneut ausgeführt. Negative
+              Summenänderungen, bestätigte Gegensprünge und extreme positive Sprünge
+              über 450 Liter je fünf Minuten mit übereinstimmendem Zählerstand und
+              Statistiksumme werden korrigiert. Nicht eindeutig bestätigte Fälle bleiben unangetastet.
+              Die Rohwerte des MQTT-Sensors werden nicht verändert.
+              Vorher wird eine SQLite-Sicherung
+              erstellt. Bitte die Ereignisliste vor der Bestätigung prüfen.
+            confirm_text: Korrigieren
+            dismiss_text: Abbrechen
+
+  - type: markdown
+    title: Prüfergebnis
+    content: |
+      {% set eid = 'sensor.watermeter_statistikpflege_ausreisser' %}
+      {% set status = state_attr(eid, 'status') %}
+      {% set msg = state_attr(eid, 'message') %}
+      {% set threshold = state_attr(eid, 'threshold_liters') %}
+      {% set last_scan = state_attr(eid, 'last_scan') %}
+      {% set events = state_attr(eid, 'events') or [] %}
+      {% set intervals = state_attr(eid, 'interval_count') or 0 %}
+      {% set neg = state_attr(eid, 'negative_state_drops') or 0 %}
+      {% set paired = state_attr(eid, 'paired_state_events') or 0 %}
+      {% set negsum = state_attr(eid, 'negative_sum_drops') or 0 %}
+      {% set pairedsum = state_attr(eid, 'paired_sum_events') or 0 %}
+      {% set neutral = state_attr(eid, 'neutralized_state_drops') or 0 %}
+      {% set stateonly = state_attr(eid, 'state_only_drops') or 0 %}
+      **Status:** {{ status or 'Noch nicht geprüft' }}  
+      **Meldung:** {{ msg or 'Bitte zuerst „Ausreißer suchen“ ausführen.' }}  
+      **Fehlerereignisse:** {{ events | length }}  
+      **Zu korrigierende Statistikintervalle:** {{ intervals }}  
+      **Sicherheitsprüfung:** {% if state_attr(eid, 'safety_audit_passed') %}BESTANDEN{% else %}NICHT BESTANDEN / NOCH NICHT GEPRÜFT{% endif %}  
+      **Eindeutige Korrekturintervalle:** {{ state_attr(eid, 'audit_unique_intervals') or 0 }}  
+      **Automatische Ausreißergrenze:** {{ threshold if threshold is not none else 450 }} Liter je 5 Minuten  
+      **Automatisch erkannte extreme positive Sprünge:** {{ state_attr(eid, 'automatic_positive_outlier_count') or 0 }}  
+      **Nicht eindeutig bestätigte positive Sprünge (manuelle Prüfung):** {{ state_attr(eid, 'manual_review_positive_sum_count') or 0 }}  
+      **Negative Zählerstandsänderungen:** {{ neg }} (davon gepaart: {{ paired }})  
+      **Negative Verbrauchsänderungen:** {{ negsum }} (davon gepaart: {{ pairedsum }})  
+      **Bereits ohne Summenwirkung:** {{ neutral }}  
+      **Negative Zählerstandsänderungen ohne Summenkorrektur:** {{ stateonly }}  
+      **Letzte Suche:** {{ last_scan or '–' }}
+
+      {% set meter_resets = state_attr(eid, 'meter_replacement_reset_rows') or [] %}
+      {% if meter_resets | length > 0 %}
+      **Zählerwechsel erkannt – keine Summenkorrektur**  
+      Der neue Zählerstand entspricht dem positiven Zuwachs der Statistiksumme. Diese Intervalle gelten als Zählerwechsel-/Reset-Übergang und werden nicht gelöscht.
+      {% for item in meter_resets %}
+      - {{ item.resolution }} · {{ item.timestamp_epoch | timestamp_custom('%d.%m.%Y %H:%M:%S', true) }} · neuer Zählerstand: {{ item.new_meter_reading_liters }} L · Statistikzuwachs: +{{ item.delta_sum_liters }} L
+      {% endfor %}
+      {% endif %}
+
+      {% set manual_review = state_attr(eid, 'manual_review_positive_sum_rows') or [] %}
+      {% if manual_review | length > 0 %}
+      **Manuelle Prüffälle – werden NICHT automatisch korrigiert**  
+      {% for item in manual_review %}
+      - {{ item.resolution }} · {{ item.timestamp_epoch | timestamp_custom('%d.%m.%Y %H:%M:%S', true) }} · positive Summenänderung: +{{ item.delta_sum_liters }} L · Δ Zählerstand: {{ item.delta_state_liters if item.delta_state_liters is not none else '–' }} L
+      {% endfor %}
+      {% endif %}
+
+      {% if events | length > 0 %}
+      ---
+      **Ereignisübersicht** – hier stehen nur Intervalle, deren Statistiksumme tatsächlich korrigiert werden soll. Zählerstands-Gegensprünge ohne fehlerhafte Summenänderung sind reine Diagnosehinweise und werden nicht zum Löschen von Verbrauch verwendet.
+
+      {% for event in events %}
+      **{{ event.event_id }} · {{ event.kind }}**  
+      Zeitraum: {{ event.start }}{% if event.end != event.start %} bis {{ event.end }}{% endif %} · {{ event.interval_count }} Statistikintervall(e)
+      {% for item in event.rows %}
+      - **{{ item.resolution }}** · {{ item.timestamp }} · Δ Zählerstand: {% if item.delta_state_liters is not none %}{{ '%+.1f' | format(item.delta_state_liters) }} L{% else %}–{% endif %} · Δ Statistiksumme: {{ '%+.1f' | format(item.delta_sum_liters) }} L · Korrektur: {{ '%+.1f' | format(item.correction_liters) }} L
+      {% endfor %}
+      {% endfor %}
+      {% else %}
+
+      **Keine auszuführenden Summenkorrekturen gefunden.**
+      {% endif %}
+
+      {% set backup = state_attr(eid, 'backup_file') %}
+      {% if backup %}
+      **Letzte Sicherung:** `{{ backup }}`
+      {% endif %}
