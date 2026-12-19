@@ -89,6 +89,12 @@ Eine Lovelace-Beispielkarte befindet sich in [`watermeter_dashboard.yaml`](water
 
 Die YAML-Karte kann in ein vorhandenes Dashboard übernommen und bei Bedarf an den eigenen Aufbau angepasst werden.
 
+## Lizenz
+
+Dieses Projekt steht unter der **MIT-Lizenz**. Die Lizenz wurde aus dem eigenen Repository [hopeless65/klimadisplay](https://github.com/hopeless65/klimadisplay) übernommen. Den vollständigen Lizenztext findest du in der Datei [LICENSE](LICENSE).
+
+Copyright (c) 2026 hopeless65.
+
 ## Versionshistorie
 
 Siehe [CHANGELOG.md](CHANGELOG.md).
