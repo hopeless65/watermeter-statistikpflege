@@ -1,0 +1,6 @@
+scan:
+  name: Ausreißer suchen
+  description: Untersucht die Stunden- und 5-Minuten-Statistik, ohne Daten zu verändern.
+fix:
+  name: Ausreißer korrigieren
+  description: Sichert die Recorder-Datenbank und korrigiert die gefundenen Ausreißer. Nur Administratoren.
