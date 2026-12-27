@@ -2,7 +2,7 @@
 
 Home-Assistant-Custom-Integration zur Prüfung und gezielten Korrektur fehlerhafter Recorder-Statistiken eines Wasserzählers.
 
-**Version:** 1.2.6  
+**Version:** 1.2.7  
 **Integration:** `watermeter_cleanup`  
 **Vorgesehene Statistik-ID:** `sensor.watermeter_value`
 
@@ -15,6 +15,7 @@ Home-Assistant-Custom-Integration zur Prüfung und gezielten Korrektur fehlerhaf
 - Trennt reine Zählerstands-Gegensprünge von tatsächlichen Änderungen der Statistiksumme.
 - Zeigt Korrekturereignisse, manuelle Prüffälle und erkannte Zählerwechsel getrennt an.
 - Erstellt vor einer Korrektur eine SQLite-Online-Sicherung und prüft das Ergebnis nach der Recorder-Korrektur.
+- Behält die fünf neuesten Datenbanksicherungen; ältere Sicherungen werden nur nach vollständig erfolgreicher Korrektur und erneuter fehlerfreier Suche entfernt.
 
 ## Erkennungsregeln in Version 1.2.6
 
@@ -43,6 +44,8 @@ Das Intervall wird als **„Zählerwechsel erkannt – keine Summenkorrektur“*
 - Reine Zählerstands-Gegensprünge ohne nachgewiesene fehlerhafte Statistiksumme lösen keine Verbrauchskorrektur aus.
 - Vor der Korrektur wird die gesamte Korrekturliste auf Eindeutigkeit und Zulässigkeit geprüft. Bei einem Verstoß wird die Korrektur abgebrochen.
 - Vor jeder Korrektur wird eine SQLite-Online-Sicherung erstellt.
+- Ältere Sicherungen werden nur entfernt, wenn alle Korrekturen bestätigt sind und die anschließende Suche keine weiteren Kandidaten findet. Bei Fehlern oder unvollständiger Prüfung bleiben die Sicherungen erhalten.
+- Es bleiben maximal fünf aktuelle Sicherungen erhalten.
 - Änderungen erfolgen über die Recorder-Funktion, nicht durch direkte SQL-Updates.
 
 ## Installation über HACS
@@ -78,7 +81,7 @@ In den Integrationsoptionen bitte kontrollieren:
 - **Ausreißer suchen:** ausschließlich lesende Prüfung; es werden keine Statistikdaten verändert.
 - **Ausreißer korrigieren:** führt die Prüfung erneut aus, bricht bei verletzten Sicherheitsregeln ab, erstellt eine SQLite-Online-Sicherung und korrigiert nur freigegebene Statistikintervalle. Die Korrektur ist Administratoren vorbehalten.
 
-Sicherungen werden unter `/config/watermeter_backups/` abgelegt.
+Sicherungen werden unter `/config/watermeter_backups/` abgelegt. Die Integration behält automatisch die fünf neuesten Sicherungen; eine Bereinigung erfolgt nur nach einer vollständig erfolgreichen Statistikpflege.
 
 ## Dashboard
 

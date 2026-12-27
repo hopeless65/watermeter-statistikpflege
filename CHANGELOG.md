@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.7
+
+- Keep the five newest integration database backups.
+- Run backup retention only after all corrections are verified and a fresh scan finds no remaining correction candidates.
+- Protect the backup created for the current correction; retain all backups when verification is incomplete or the correction fails.
+- Report backup-cleanup problems in the integration status without changing a successful correction result.
+
 ## 1.2.6
 
 - Recognize a meter replacement/reset when a negative absolute-state jump is followed by a positive Recorder-sum increase matching the new meter reading.
