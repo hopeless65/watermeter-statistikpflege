@@ -24,6 +24,8 @@ from .const import DEFAULT_DATABASE_PATH, DOMAIN, SIGNAL_UPDATE
 VERIFY_TIMEOUT_SECONDS = 120
 VERIFY_TOLERANCE_NATIVE = 0.00001
 
+BACKUP_RETENTION_COUNT = 5
+
 # Water-meter specific detection rules.
 # A negative change in the absolute meter reading is physically impossible.
 # The pairing window allows for a matching positive jump shortly before or
@@ -1068,6 +1070,90 @@ def create_online_backup(db_path: Path, backup_dir: Path) -> Path:
     return backup_path
 
 
+def prune_old_backups(backup_dir: Path, protected_backup: Path) -> tuple[list[str], list[str]]:
+    """Keep the newest backups and never delete the backup from the current fix."""
+    removed: list[str] = []
+    errors: list[str] = []
+
+    try:
+        resolved_dir = backup_dir.resolve(strict=True)
+        protected = protected_backup.resolve(strict=True)
+        if protected.parent != resolved_dir or not protected.is_file():
+            return [], ["Die aktuelle Sicherung liegt nicht im erwarteten Sicherungsverzeichnis."]
+    except OSError as err:
+        return [], [f"Die aktuelle Sicherung konnte nicht geprüft werden: {err}"]
+
+    backups: list[Path] = []
+    try:
+        for path in backup_dir.glob("home-assistant_v2-*.db"):
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                backups.append(path)
+            except OSError as err:
+                errors.append(f"{path.name}: {err}")
+    except OSError as err:
+        return [], errors + [str(err)]
+
+    # The generated names start with YYYYMMDD-HHMMSS-microseconds, so
+    # descending filename order is chronological and independent of mtime.
+    backups.sort(key=lambda path: path.name, reverse=True)
+
+    paths_by_resolved: dict[Path, Path] = {}
+    for path in backups:
+        try:
+            paths_by_resolved[path.resolve(strict=True)] = path
+        except OSError as err:
+            errors.append(f"{path.name}: {err}")
+
+    if protected not in paths_by_resolved:
+        return [], errors + ["Die aktuelle Sicherung wurde in der Sicherungsliste nicht gefunden."]
+
+    keep = backups[:BACKUP_RETENTION_COUNT]
+    keep_resolved = set()
+    for path in keep:
+        try:
+            keep_resolved.add(path.resolve(strict=True))
+        except OSError as err:
+            errors.append(f"{path.name}: {err}")
+
+    # Always include the current backup while keeping the configured maximum.
+    if protected not in keep_resolved:
+        keep = backups[: max(0, BACKUP_RETENTION_COUNT - 1)] + [paths_by_resolved[protected]]
+        keep_resolved = set()
+        for path in keep:
+            try:
+                keep_resolved.add(path.resolve(strict=True))
+            except OSError as err:
+                errors.append(f"{path.name}: {err}")
+
+    for path in backups:
+        try:
+            resolved = path.resolve(strict=True)
+        except OSError as err:
+            errors.append(f"{path.name}: {err}")
+            continue
+        if resolved in keep_resolved:
+            continue
+
+        try:
+            path.unlink()
+        except OSError as err:
+            errors.append(f"{path.name}: {err}")
+            continue
+
+        removed.append(path.name)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sidecar = Path(f"{path}{suffix}")
+            try:
+                if not sidecar.is_symlink() and sidecar.is_file():
+                    sidecar.unlink()
+            except OSError as err:
+                errors.append(f"{sidecar.name}: {err}")
+
+    return removed, errors
+
+
 def candidates_verified(db_path: Path, candidates: list[Candidate], metadata_id: int) -> bool:
     """Check that every corrected interval now has a zero sum delta."""
     with closing(_open_readonly(db_path)) as connection:
@@ -1309,6 +1395,29 @@ class WatermeterCleanupManager:
                         self.message += (
                             f" {len(self.meter_replacement_reset_rows)} Zählerwechsel-/Reset-Übergang(e) "
                             "wurden erkannt und ausdrücklich nicht korrigiert."
+                        )
+                    try:
+                        removed_backups, cleanup_errors = await self.hass.async_add_executor_job(
+                            prune_old_backups, self.backup_dir, backup_path
+                        )
+                        if removed_backups:
+                            self.message += (
+                                f" {len(removed_backups)} ältere Datenbanksicherung(en) "
+                                f"wurden entfernt; maximal {BACKUP_RETENTION_COUNT} bleiben erhalten."
+                            )
+                        else:
+                            self.message += (
+                                f" Sicherungsaufbewahrung geprüft; maximal "
+                                f"{BACKUP_RETENTION_COUNT} Sicherungen bleiben erhalten."
+                            )
+                        if cleanup_errors:
+                            self.message += (
+                                " Hinweis: Bei der Sicherungsbereinigung gab es Fehler: "
+                                + "; ".join(cleanup_errors[:3])
+                            )
+                    except Exception as cleanup_err:  # noqa: BLE001
+                        self.message += (
+                            f" Warnung: Automatische Sicherungsbereinigung fehlgeschlagen: {cleanup_err}"
                         )
                 elif verified:
                     self.status = "Korrekturen geprüft"
